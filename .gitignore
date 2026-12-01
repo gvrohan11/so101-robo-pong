@@ -5,3 +5,10 @@ calibration/
 toss.local.json
 trajectory.csv
 *.execution.jsonl
+
+# Local recordings and generated training artifacts (transfer separately)
+il_data/
+ball_training/runs/
+*.pt
+*.safetensors
+*.cache

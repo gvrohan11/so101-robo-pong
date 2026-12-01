@@ -32,9 +32,9 @@ class TossParams:
     release_move_shoulder: float = -30.0   # joint 2, deg
     release_move_elbow: float = -52.0      # joint 3, deg
     release_move_wrist: float = -15.0      # joint 4, deg
-    release_speed_shoulder: float = 130.0  # joint 2, deg/s (peak)
-    release_speed_elbow: float = 225.0     # joint 3, deg/s (peak)
-    release_speed_wrist: float = 65.0      # joint 4, deg/s (peak)
+    release_speed_shoulder: float = 162.5  # joint 2, deg/s (peak)
+    release_speed_elbow: float = 281.3     # joint 3, deg/s (peak)
+    release_speed_wrist: float = 81.3      # joint 4, deg/s (peak)
     # ---- gripper: closed through the wind-up, opens during the release
     gripper_move: float = 52.1             # deg of gripper-servo rotation (52.1 = 1% -> 40%)
     gripper_release_speed: float = 600.0   # deg/s commanded opening rate

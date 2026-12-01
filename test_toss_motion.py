@@ -41,5 +41,31 @@ class TossTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan(TossParams(release_speed_elbow=400))  # over speed cap
 
+    def test_start_inside_calibration_margin_approaches_inward(self):
+        for angle in (95.2, -95.2):
+            current = dict(main.START_POSE, elbow_flex=angle)
+            samples, *_ = main.build_plan(current, main.START_POSE, self.lim,
+                                         True, TossParams(), self.cal)
+            self.assertEqual(samples[0].q, current)
+            approach = [s.q['elbow_flex'] for s in samples if s.phase == 'approach']
+            self.assertTrue(all((b-a)*(main.START_POSE['elbow_flex']-angle) >= 0
+                                for a,b in zip(approach, approach[1:])))
+
+    def test_outside_calibration_refused(self):
+        with self.assertRaisesRegex(ValueError, 'outside calibrated range'):
+            main.build_plan(dict(main.START_POSE, elbow_flex=100), main.START_POSE,
+                            self.lim, True, TossParams(), self.cal)
+
+    def test_margin_exception_cannot_move_outward_or_apply_to_swing(self):
+        from toss_motion import Sample, check_limits
+        raw = main.limits_from_calibration(self.cal, 0)
+        for phase, angles in [('approach', (95.2, 95.3)),
+                              ('swing', (95.2, 95.1)),
+                              ('approach', (94.0, 95.2))]:
+            samples = [Sample(i, phase, dict(main.START_POSE, elbow_flex=q))
+                       for i, q in enumerate(angles)]
+            with self.assertRaises(ValueError):
+                check_limits(samples, self.lim, calibrated_limits=raw)
+
 if __name__ == "__main__":
     unittest.main()

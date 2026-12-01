@@ -43,7 +43,7 @@ GRIPPER_CLOSED = 1.0       # percent; closed at START and through the wind-up
 
 # Fixed motion shape (not per-throw variables):
 WINDUP_RAMP_S = (0.58, 0.12)    # wind-up: speed up over 0.58 s, stop over 0.12 s
-RELEASE_RAMP_S = (0.10, 0.033)  # release: speed up over 0.10 s, hard brake over 0.033 s
+RELEASE_RAMP_S = (0.08, 0.0264)  # release: speed up over 0.08 s, hard brake over 0.026 s
 SLOW_FACTOR = 4.0               # --slow stretches the release 4x (25% speed, same shape)
 
 # Release timing, same rule as Ball-Toss-In-Cup throw.release_delay(): open command
@@ -63,8 +63,8 @@ SETTLE_TIME_S = 0.6        # hold after braking (ball leaves, servos settle)
 RETURN_TIME_S = 2.5        # follow-through -> START
 RATE_HZ = 50               # target streaming rate
 LIMIT_MARGIN_DEG = 2.0     # stay this far inside calibrated encoder range
-MAX_VEL_CAP = 250.0        # safety caps on the whole plan (deg/s, deg/s^2)
-MAX_ACC_CAP = 7000.0
+MAX_VEL_CAP = 300.0        # safety caps on the whole plan (deg/s, deg/s^2)
+MAX_ACC_CAP = 11000.0
 SLOW_TOLERANCE_DEG = 8.0   # abort slow phases if the arm lags this much
 MAX_LATENESS_S = 0.05
 
@@ -90,7 +90,7 @@ def build_plan(current: dict, start: dict, limits: dict, slow: bool,
         release_lead=RELEASE_LEAD_S, release_min_delay=RELEASE_MIN_DELAY_S,
         settle_time=SETTLE_TIME_S, return_time=RETURN_TIME_S,
         release_time_scale=SLOW_FACTOR if slow else 1.0)
-    check_limits(samples, limits)
+    check_limits(samples, limits, calibrated_limits=limits_from_calibration(calibration, 0.0))
     peaks = check_rates(samples, MAX_VEL_CAP, MAX_ACC_CAP)
     return samples, windup, follow, peaks, info
 
@@ -165,6 +165,7 @@ def main() -> None:
 
     log_path = args.output.with_suffix(".execution.jsonl")
     old_grip_torque = None
+    motion_started = False
     try:
         # bus.connect() only (not robot.connect()): configure() would briefly drop
         # torque and rewrite PID registers. Only the gripper's runtime torque limit
@@ -184,6 +185,7 @@ def main() -> None:
         # enable torque. Safe whether or not a motor is already powered: a powered
         # motor whose goal differs (e.g. a stalled gripper) just stops pushing.
         raw = robot.bus.sync_read("Present_Position", normalize=False)
+        motion_started = True
         robot.bus.sync_write("Goal_Position", raw, normalize=False)
         robot.bus.enable_torque(JOINTS)
         try:
@@ -208,14 +210,16 @@ def main() -> None:
                 print(f"Gripper torque limit restored to {old_grip_torque}")
             except Exception as e:
                 print("Restoring gripper torque limit failed (power-cycle resets it):", e)
-        if robot.bus.is_connected:
+        if robot.bus.is_connected and motion_started:
             try:   # hold safely where it is: target = present position, torque stays on
                 here = read()
                 send(here)
             except Exception as e:
                 print("hold command failed:", e)
+        if robot.bus.is_connected:
             robot.bus.disconnect(disable_torque=False)
-        print("Disconnected; torque left ON so the arm holds. Support it before powering off.")
+        print("Disconnected; torque retained. Support the arm before powering off." if motion_started
+              else "Disconnected; preflight only, no motion or torque changes commanded.")
 
 
 if __name__ == "__main__":

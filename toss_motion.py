@@ -36,12 +36,36 @@ def limits_from_calibration(calibration: dict, margin_deg: float) -> dict:
     return out
 
 
-def check_limits(samples: list[Sample], limits: dict) -> None:
+def check_limits(samples: list[Sample], limits: dict, *, calibrated_limits: dict | None = None) -> None:
+    """Allow an initial margin violation only while approaching monotonically inward.
+
+    Encoder limits are never relaxed. Once a joint enters the safety envelope,
+    it cannot leave again. This checks joint space, not obstacle clearance.
+    """
+    previous = dict(samples[0].q) if samples else {}
+    approach_finished = False
     for s in samples:
+        if s.phase != "approach":
+            approach_finished = True
         for j in JOINTS:
             lo, hi = limits[j]
-            if not (lo <= s.q[j] <= hi) or not math.isfinite(s.q[j]):
+            q = s.q[j]
+            inward = False
+            if calibrated_limits is not None:
+                raw_lo, raw_hi = calibrated_limits[j]
+                if not math.isfinite(q) or not raw_lo <= q <= raw_hi:
+                    raise ValueError(f"{s.phase}: {j}={q:.2f} outside calibrated range "
+                                     f"[{raw_lo:.2f}, {raw_hi:.2f}]; reposition/check calibration")
+                inward = (not approach_finished and j in ARM_JOINTS and
+                          ((previous[j] > hi and hi < q <= previous[j]) or
+                           (previous[j] < lo and previous[j] <= q < lo)))
+            if not (lo <= q <= hi or inward) or not math.isfinite(q):
                 raise ValueError(f"{s.phase} t={s.t:.2f}s: {j}={s.q[j]:.1f} outside [{lo:.1f}, {hi:.1f}]")
+            previous[j] = q
+    if samples:
+        for j in JOINTS:
+            if not limits[j][0] <= samples[-1].q[j] <= limits[j][1]:
+                raise ValueError(f"Plan ends outside safety margin: {j}")
 
 
 def check_rates(samples: list[Sample], max_vel: float, max_acc: float) -> dict:
@@ -195,7 +219,11 @@ def execute(samples: list[Sample], read: Callable[[], dict], send: Callable[[dic
         if wait > 0:
             time.sleep(wait)
         late = time.monotonic() - (t_start + s.t)
-        if late > max_lateness and s.phase != "settle":
+        if late > max_lateness and s.phase in ("approach", "return", "settle"):
+            # Slow phases: a USB/bus hiccup only delays the move. Shift the rest of
+            # the schedule instead of aborting (no position jump: we just continue).
+            t_start += late
+        elif late > max_lateness:
             raise RuntimeError(f"control loop {late*1000:.0f} ms late in {s.phase}; aborting")
         actual = None
         if s.phase in ("approach", "windup", "return"):

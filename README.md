@@ -29,7 +29,7 @@ speed caps before the arm moves.
 | windup_move_shoulder / elbow / wrist | +20.0 / +44.0 / −6.9 | deg |
 | windup_speed_shoulder / elbow / wrist | 18.1 / 39.8 / 6.2 | deg/s (peak) |
 | release_move_shoulder / elbow / wrist | −30.0 / −52.0 / −15.0 | deg |
-| release_speed_shoulder / elbow / wrist | 130 / 225 / 65 | deg/s (peak) |
+| release_speed_shoulder / elbow / wrist | 162.5 / 281.3 / 81.3 | deg/s (peak) |
 | gripper_move | 52.1 (= 1% → 40%) | deg of gripper-servo rotation |
 | gripper_release_speed | 600 | deg/s (commanded) |
 

@@ -1,0 +1,5 @@
+path: /Users/rohan/Documents/Python-Projects/so101-robo-pong/ball_training
+train: images/train
+val: images/val
+names:
+  0: orange_ping_pong_ball

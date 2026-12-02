@@ -54,8 +54,23 @@ class TestILPipeline(unittest.TestCase):
 
     def test_gap_handling(self):
         samples = _make_samples(n=10, dt=0.05, gap_at=5)
-        res = derive_episode_actions(samples, fps=20.0, offset_s=0.05, max_gap_s=0.25)
-        self.assertGreater(res["dropped_gap_steps"], 0)
+        with self.assertRaisesRegex(ValueError, "Recording gap"):
+            derive_episode_actions(samples, fps=20.0, offset_s=0.05, max_gap_s=0.25)
+
+    def test_nearest_camera_frame_not_next_joint_sample(self):
+        samples = _make_samples(n=4, dt=0.1)
+        res = derive_episode_actions(samples, fps=25)
+        self.assertEqual(res['frame_indices'][:3], [0, 0, 1])
+        for s in samples:
+            s['frame_t_ns'] -= 40_000_000
+        res = derive_episode_actions(samples, fps=25)
+        self.assertEqual(res['frame_indices'][:3], [0, 1, 1])
+
+    def test_bad_timestamps_refused(self):
+        samples = _make_samples()
+        samples[1]['t_rel_s'] = samples[0]['t_rel_s']
+        with self.assertRaisesRegex(ValueError, 'strictly increasing'):
+            derive_episode_actions(samples)
 
     def test_filtering_interrupted_and_failures(self):
         with tempfile.TemporaryDirectory() as tmp:

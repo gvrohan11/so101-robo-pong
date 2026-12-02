@@ -35,10 +35,16 @@ def derive_episode_actions(
     """
     if len(samples) < 2:
         raise ValueError("Episode must have at least 2 samples to derive actions.")
+    if not all(np.isfinite(v) for v in (fps, offset_s, max_gap_s)) or fps <= 0 or offset_s <= 0 or max_gap_s <= 0:
+        raise ValueError("fps, offset_s and max_gap_s must be finite and positive")
 
     t_raw = np.array([s["t_rel_s"] for s in samples], dtype=float)
     q_raw = np.array([[s["joints"][j] for j in ALL_JOINTS] for s in samples], dtype=float)
     f_raw = np.array([s["frame_idx"] for s in samples], dtype=int)
+    if not np.isfinite(t_raw).all() or not np.isfinite(q_raw).all() or np.any(np.diff(t_raw) <= 0):
+        raise ValueError("Samples require finite positions and strictly increasing timestamps")
+    if np.any(np.diff(t_raw) > max_gap_s):
+        raise ValueError("Recording gap exceeds max_gap_s; split or recollect this episode instead of compressing time")
 
     dt = 1.0 / fps
     t_grid = np.arange(t_raw[0], t_raw[-1] + 1e-9, dt)
@@ -58,8 +64,17 @@ def derive_episode_actions(
     act_target = np.column_stack([np.interp(t_target, t_raw, q_raw[:, j]) for j in range(len(ALL_JOINTS))])
 
     # Nearest raw frame index for each grid timestamp
-    nearest_idx = np.searchsorted(t_raw, t_valid, side="left")
-    nearest_idx = np.clip(nearest_idx, 0, len(t_raw) - 1)
+    # Camera and joint reads happen at different times. Select the nearest
+    # CAMERA timestamp, not always the next joint sample (which leaks future views).
+    frame_times = np.array([
+        s["t_rel_s"] + (s["frame_t_ns"] - s["t_ns"]) / 1e9
+        if "frame_t_ns" in s and "t_ns" in s else s["t_rel_s"]
+        for s in samples], dtype=float)
+    if not np.isfinite(frame_times).all() or np.any(np.diff(frame_times) <= 0):
+        raise ValueError("Camera timestamps must be finite and strictly increasing")
+    right = np.clip(np.searchsorted(frame_times, t_valid), 0, len(samples)-1)
+    left = np.maximum(right-1, 0)
+    nearest_idx = np.where(abs(frame_times[left]-t_valid) <= abs(frame_times[right]-t_valid), left, right)
     frame_indices = f_raw[nearest_idx].tolist()
 
     return {
@@ -149,7 +164,7 @@ def export_lerobot_dataset(
         ):
             img = frames_cache.get(f_idx)
             if img is None:
-                continue
+                raise ValueError(f"Missing video frame {f_idx} in {ep_dir}; refusing misaligned export")
             ds.add_frame({
                 "observation.state": np.array(obs_s, dtype=np.float32),
                 "action": np.array(act_s, dtype=np.float32),
